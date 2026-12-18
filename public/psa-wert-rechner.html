@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>PSA-Wert-Rechner</title>
+<meta name="claude:search" content="Rechner, der aus bekannten Preisen einzelner PSA-Grades einer Pokémon-Karte die Werte fehlender Grades schätzt, höher wie niedriger. Drei Methoden: Trend, Durchschnitt, letzter Faktor. Ausgabe in Dollar und Euro mit Spanne.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#fafaf8;--fg:#1c1c1a;--mut:#6b6b66;--card:#fff;--line:#deded8;--acc:#2a5bd7;--est:#fff4d6;--box-sizing:border-box;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#171716;--fg:#ececE8;--mut:#9a9a93;--card:#222220;--line:#3a3a36;--acc:#7da2ff;--est:#3a331c}}
+:root[data-theme="dark"]{--bg:#171716;--fg:#ececE8;--mut:#9a9a93;--card:#222220;--line:#3a3a36;--acc:#7da2ff;--est:#3a331c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:640px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:22px;margin:0 0 4px}
+p.sub{color:var(--mut);margin:0 0 18px;font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+label{font-size:13px;color:var(--mut);display:block;margin-bottom:4px}
+input,select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.g{display:flex;align-items:center;gap:8px}
+.g b{min-width:52px;font-size:14px}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+tr.est td{background:var(--est)}
+.mut{color:var(--mut);font-size:12px}
+.note{font-size:13px;color:var(--mut)}
+code{background:var(--bg);padding:1px 5px;border-radius:4px}
+summary{cursor:pointer;font-weight:600}
+.st{font:12.5px/1.6 ui-monospace,Menlo,monospace;padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin-top:8px;overflow-x:auto}
+</style>
+</head>
+<body>
+<main>
+<h1>PSA-Wert-Rechner</h1>
+<p class="sub">Trag Preise bekannter Grades ein (mindestens 2). Der Rechner schätzt alle anderen, höher und niedriger.</p>
+
+<div class="card">
+  <div class="row">
+    <div><label for="rate">Wechselkurs $ → €</label><input id="rate" value="0,93" inputmode="decimal"></div>
+    <div><label for="meth">Methode</label>
+      <select id="meth">
+        <option value="trend">Trend (Faktoren fortschreiben)</option>
+        <option value="mean">Durchschnitt (geometrisches Mittel)</option>
+        <option value="last">Letzter Faktor</option>
+      </select></div>
+  </div>
+</div>
+
+<div class="card">
+  <label>Preise in US-Dollar (leer lassen, wenn unbekannt)</label>
+  <div class="grid" id="inputs"></div>
+</div>
+
+<div class="card">
+  <label>Population Report (nur für PSA 10, optional)</label>
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
+    <div><label for="pop9">Pop 9</label><input id="pop9" inputmode="numeric"></div>
+    <div><label for="pop10">Pop 10</label><input id="pop10" inputmode="numeric"></div>
+    <div><label for="popt">Gesamt-Pop</label><input id="popt" inputmode="numeric"></div>
+  </div>
+  <div class="mut" id="popinfo" style="margin-top:8px"></div>
+</div>
+
+<div class="card wrap" id="out"><span class="note">Gib mindestens zwei Preise ein.</span></div>
+
+<details class="card" open><summary>Rechenweg (zum Nachprüfen)</summary><div id="why"><span class="note">Erscheint, sobald zwei Preise eingetragen sind.</span></div></details>
+
+<div class="card note">
+<b>So rechnet es:</b> Faktor = Preis der höheren Stufe ÷ Preis der niedrigeren Stufe.<br>
+<b>Durchschnitt:</b> Mittel aller Faktoren, <code>Preis × Faktor</code>.<br>
+<b>Letzter Faktor:</b> der Faktor des obersten (bzw. untersten) Sprungs wird wiederholt.<br>
+<b>Trend:</b> wenn die Faktoren wachsen (z. B. 1,8 → 3,0), wächst der nächste im gleichen Verhältnis weiter. Dieses Verhältnis wird auf 0,8 bis 2 begrenzt (verhindert Ausreißer, kann aber echte starke Anstiege abschneiden). Jeder Faktor ist mindestens 1,05.<br>
+Die Methoden-Spanne zeigt Minimum und Maximum der drei Methoden. Sie ist kein statistisches Konfidenzintervall. Nimm echte Verkäufe der letzten 1–3 Monate, keine Angebotspreise. Eine Schätzung ersetzt keine echten Verkaufsdaten.<br><b>PSA 10:</b> wird nicht aus dem Trend berechnet, sondern als PSA 9 × Aufschlag. Der Aufschlag hängt von der Gem Rate ab (Pop 10 ÷ Gesamt-Pop): ab 50 % ×1,5–3, 10–50 % ×3–6, unter 10 % ×6–10. Diese Bänder sind eine unbelegte Faustregel, prüf sie an echten Verkäufen. Ist die PSA 9 selbst nur geschätzt, ist die PSA 10 eine Schätzung auf einer Schätzung. Trag ein echtes PSA-10-Preis ein, zeigt dir die Zeile den tatsächlichen Faktor zur PSA 9.
+</div>
+</main>
+<script>
+const box=document.getElementById('inputs');
+for(let g=1;g<=10;g++){
+  const d=document.createElement('div');d.className='g';
+  d.innerHTML='<b>PSA '+g+'</b><input data-g="'+g+'" inputmode="decimal" placeholder="$">';
+  box.appendChild(d);
+}
+const num=s=>{const n=parseFloat(String(s).replace(/\./g,'').replace(',','.'));return isFinite(n)&&n>0?n:null};
+const num2=s=>{const n=parseFloat(String(s).replace(',','.'));return isFinite(n)&&n>0?n:null};
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+
+function est(pts,F,method,g){
+  const n=pts.length;
+  const gm=Math.exp(F.reduce((a,f)=>a+Math.log(f),0)/F.length);
+  if(g>pts[n-1].g){
+    const k=g-pts[n-1].g;let p=pts[n-1].p;
+    const fl=F[F.length-1];
+    const r=(method==='trend'&&F.length>=2)?clamp(F[F.length-1]/F[F.length-2],0.8,2):1;
+    for(let j=1;j<=k;j++){
+      let f=method==='mean'?gm:method==='last'?fl:Math.max(1.05,fl*Math.pow(r,j));
+      p*=f;
+    }
+    return p;
+  }
+  if(g<pts[0].g){
+    const k=pts[0].g-g;let p=pts[0].p;
+    const ff=F[0];
+    const r=(method==='trend'&&F.length>=2)?clamp(F[1]/F[0],0.8,2):1;
+    for(let j=1;j<=k;j++){
+      let f=method==='mean'?gm:method==='last'?ff:Math.max(1.05,ff/Math.pow(r,j));
+      p/=f;
+    }
+    return p;
+  }
+  for(let i=0;i<n-1;i++){
+    if(g>pts[i].g&&g<pts[i+1].g){
+      return pts[i].p*Math.pow(pts[i+1].p/pts[i].p,(g-pts[i].g)/(pts[i+1].g-pts[i].g));
+    }
+  }
+}
+
+const f3=x=>x.toFixed(3).replace('.',',');
+const d2=x=>x.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2});
+function explain(pts,F,method,g,rate){
+  const n=pts.length,L=[];
+  const gm=Math.exp(F.reduce((a,f)=>a+Math.log(f),0)/F.length);
+  const up=g>pts[n-1].g,down=g<pts[0].g;
+  let p;
+  L.push('<b>PSA '+g+'</b> · Methode: '+({trend:'Trend',mean:'Durchschnitt',last:'Letzter Faktor'})[method]);
+  if(!up&&!down){
+    for(let i=0;i<n-1;i++){
+      if(g>pts[i].g&&g<pts[i+1].g){
+        const a=pts[i].g,b=pts[i+1].g;
+        p=pts[i].p*Math.pow(pts[i+1].p/pts[i].p,(g-a)/(b-a));
+        L.push('Zwischen PSA '+a+' und '+b+': Pa × (Pb ÷ Pa)^((g−a)÷(b−a))');
+        L.push(d2(pts[i].p)+' × ('+d2(pts[i+1].p)+' ÷ '+d2(pts[i].p)+')^('+(g-a)+'÷'+(b-a)+') = '+d2(p)+' $');
+      }
+    }
+  }else{
+    const k=up?g-pts[n-1].g:pts[0].g-g;
+    let cur=up?pts[n-1].p:pts[0].p,grade=up?pts[n-1].g:pts[0].g;
+    const f0=up?F[F.length-1]:F[0];
+    L.push('Start: PSA '+grade+' = '+d2(cur)+' $ (eingegeben)');
+    let r=1;
+    if(method==='mean')L.push('Faktor je Schritt = geometrisches Mittel aller Faktoren = '+f3(gm));
+    if(method==='last')L.push('Faktor je Schritt = '+(up?'oberster':'unterster')+' gemessener Faktor = '+f3(f0));
+    if(method==='trend'){
+      if(F.length>=2){
+        const raw=up?F[F.length-1]/F[F.length-2]:F[1]/F[0];
+        r=clamp(raw,0.8,2);
+        L.push('Trendverhältnis r = '+(up?'letzter ÷ vorletzter':'zweiter ÷ erster')+' Faktor = '+f3(raw)+(raw!==r?' → begrenzt auf '+f3(r):''));
+      }else L.push('Nur ein Faktor gemessen, daher r = 1 (kein Trend)');
+    }
+    for(let j=1;j<=k;j++){
+      const f=method==='mean'?gm:method==='last'?f0:Math.max(1.05,up?f0*Math.pow(r,j):f0/Math.pow(r,j));
+      const nx=up?cur*f:cur/f;
+      grade+=up?1:-1;
+      L.push('PSA '+grade+': '+d2(cur)+(up?' × ':' ÷ ')+f3(f)+' = '+d2(nx)+' $'+(method==='trend'?' (Faktor '+f3(f0)+(up?' × ':' ÷ ')+f3(r)+'^'+j+', min. 1,05)':''));
+      cur=nx;
+    }
+    p=cur;
+  }
+  L.push('→ <b>'+d2(p)+' $ ≈ '+d2(p*rate)+' €</b> (Kurs '+String(rate).replace('.',',')+')');
+  return '<div class="st">'+L.join('<br>')+'</div>';
+}
+function fmt(x,c){return x.toLocaleString('de-DE',{maximumFractionDigits:0})+' '+c}
+
+function calc(){
+  const rate=num2(document.getElementById('rate').value)||0.93;
+  const method=document.getElementById('meth').value;
+  {const p9n=num(document.getElementById('pop9').value),p10n=num(document.getElementById('pop10').value),pt=num(document.getElementById('popt').value);
+   let t='';
+   if(p10n&&pt)t+='Gem Rate: '+(p10n/pt*100).toFixed(1).replace('.',',')+' %';
+   if(p9n&&p10n)t+=(t?' · ':'')+'Pop 9 / Pop 10: '+(p9n/p10n).toFixed(1).replace('.',',');
+   document.getElementById('popinfo').textContent=t;}
+  const vals={};
+  const pts=[];
+  box.querySelectorAll('input').forEach(i=>{
+    const p=num(i.value);
+    if(p){vals[i.dataset.g]=p;if(+i.dataset.g<=9)pts.push({g:+i.dataset.g,p})}
+  });
+  const out=document.getElementById('out');
+  if(pts.length<2){document.getElementById('why').textContent='';out.innerHTML='<span class="note">Gib mindestens zwei Preise ein.</span>';return}
+  pts.sort((a,b)=>a.g-b.g);
+  const F=[];
+  for(let i=0;i<pts.length-1;i++)F.push(Math.pow(pts[i+1].p/pts[i].p,1/(pts[i+1].g-pts[i].g)));
+  const p9=vals[9]||est(pts,F,method,9);
+  const W=[];
+  let h='<table><tr><th>Grade</th><th>$</th><th>€</th><th>Methoden-Spanne €</th></tr>';
+  for(let g=1;g<=10;g++){
+    if(vals[g]){
+      h+='<tr><td>PSA '+g+'</td><td>'+fmt(vals[g],'$')+'</td><td>'+fmt(vals[g]*rate,'€')+'</td><td class="mut">Eingabe'+(g===10&&p9?' · ×'+(vals[10]/p9).toFixed(1).replace('.',','):'')+'</td></tr>';
+    }else if(g===10){
+      const pop10=num(document.getElementById('pop10').value),tot=num(document.getElementById('popt').value);
+      if(!pop10||!tot){h+='<tr class="est"><td>PSA 10</td><td colspan="3" class="mut">Pop 10 und Gesamt-Pop eintragen</td></tr>';continue}
+      const gem=pop10/tot;
+      const [a,b]=gem>=0.5?[1.5,3]:gem>=0.1?[3,6]:[6,10];
+      const mid=Math.sqrt(a*b);
+      const sc=x=>String(x).replace('.',',');
+      W.push('<div class="st"><b>PSA 10</b> · Modell: PSA 9 × Aufschlag (nicht aus dem Trend)<br>PSA 9 = '+d2(p9)+' $ ('+(vals[9]?'eingegeben':'geschätzt')+')<br>Gem Rate = Pop 10 ÷ Gesamt-Pop = '+pop10+' ÷ '+tot+' = '+(gem*100).toFixed(1).replace('.',',')+' %<br>Band nach Gem Rate: ×'+sc(a)+' bis ×'+sc(b)+' (Faustregel, unbelegt)<br>Mitte = Wurzel('+sc(a)+' × '+sc(b)+') = ×'+mid.toFixed(2).replace('.',',')+'<br>→ <b>'+d2(p9*mid)+' $ ≈ '+d2(p9*mid*rate)+' €</b>, Spanne '+d2(p9*a)+' bis '+d2(p9*b)+' $<br>Pop 9 fließt nicht in die Rechnung ein, nur in die Anzeige.</div>');
+      h+='<tr class="est"><td>PSA 10</td><td>'+fmt(p9*mid,'$')+'</td><td>'+fmt(p9*mid*rate,'€')+'</td><td class="mut">'+fmt(p9*a*rate,'')+'– '+fmt(p9*b*rate,'€')+'</td></tr>';
+    }else{
+      const main=est(pts,F,method,g);
+      W.push(explain(pts,F,method,g,rate));
+      const all=['trend','mean','last'].map(m=>est(pts,F,m,g));
+      const lo=Math.min(...all),hi=Math.max(...all);
+      h+='<tr class="est"><td>PSA '+g+'</td><td>'+fmt(main,'$')+'</td><td>'+fmt(main*rate,'€')+'</td><td class="mut">'+(Math.round(lo*rate)===Math.round(hi*rate)?'–':fmt(lo*rate,'')+'– '+fmt(hi*rate,'€'))+'</td></tr>';
+    }
+  }
+  h+='</table><div class="mut" style="margin-top:8px">Gelb = geschätzt. Faktoren: '+F.map(f=>f.toFixed(2).replace('.',',')).join(' · ')+'</div>';
+  out.innerHTML=h;
+  document.getElementById('why').innerHTML='<div class="st"><b>Gemessene Faktoren</b><br>'+F.map((f,i)=>{const gp=pts[i+1].g-pts[i].g;return 'PSA '+pts[i].g+' → '+pts[i+1].g+': '+d2(pts[i+1].p)+' ÷ '+d2(pts[i].p)+' = '+f3(pts[i+1].p/pts[i].p)+(gp>1?', pro Schritt (Wurzel '+gp+'): '+f3(f):'')}).join('<br>')+'</div>'+W.join('');
+}
+document.querySelectorAll('input,select').forEach(e=>e.addEventListener('input',calc));
+document.getElementById('meth').addEventListener('change',calc);
+</script>
+</body>
+</html>
